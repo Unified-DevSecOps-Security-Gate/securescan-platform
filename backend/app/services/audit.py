@@ -1,9 +1,11 @@
-from datetime import datetime, timezone
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Any
+
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.security import redact_secrets
 from app.models.identity import utcnow
 from app.models.platform import AuditLog
@@ -40,9 +42,9 @@ def compute_record_hash(
 
 def _norm_ts(dt: datetime) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     else:
-        dt = dt.astimezone(timezone.utc)
+        dt = dt.astimezone(UTC)
     return dt.isoformat()
 
 
@@ -59,9 +61,16 @@ async def record_audit_event(
     ip_address: str | None = None,
 ) -> AuditLog:
     """Append a hash-chained, secret-redacted audit log entry."""
-    stmt = select(AuditLog).order_by(desc(AuditLog.created_at), desc(AuditLog.id)).limit(1)
+    stmt = (
+        select(AuditLog).order_by(desc(AuditLog.created_at), desc(AuditLog.id)).limit(1)
+    )
     if org_id:
-        stmt = select(AuditLog).where(AuditLog.org_id == org_id).order_by(desc(AuditLog.created_at), desc(AuditLog.id)).limit(1)
+        stmt = (
+            select(AuditLog)
+            .where(AuditLog.org_id == org_id)
+            .order_by(desc(AuditLog.created_at), desc(AuditLog.id))
+            .limit(1)
+        )
     result = await db.execute(stmt)
     last_entry = result.scalar_one_or_none()
     prev_hash = last_entry.record_hash if last_entry else GENESIS_HASH
@@ -98,7 +107,11 @@ async def record_audit_event(
 
 async def verify_audit_chain(db: AsyncSession, org_id: str) -> tuple[bool, int]:
     """Verify hash-chain integrity for an organization's audit log."""
-    stmt = select(AuditLog).where(AuditLog.org_id == org_id).order_by(AuditLog.created_at.asc(), AuditLog.id.asc())
+    stmt = (
+        select(AuditLog)
+        .where(AuditLog.org_id == org_id)
+        .order_by(AuditLog.created_at.asc(), AuditLog.id.asc())
+    )
     result = await db.execute(stmt)
     entries = list(result.scalars().all())
     expected_prev = GENESIS_HASH

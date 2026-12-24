@@ -1,5 +1,7 @@
 from datetime import datetime
+
 from pydantic import BaseModel, EmailStr, Field
+
 from app.models.enums import Role
 
 
@@ -69,7 +71,9 @@ class MemberResponse(BaseModel):
 
 class ApiKeyCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    scopes: list[str] = Field(default_factory=lambda: ["scans:read", "scans:write", "ci:evaluate"])
+    scopes: list[str] = Field(
+        default_factory=lambda: ["scans:read", "scans:write", "ci:evaluate"]
+    )
     expires_in_days: int | None = Field(default=90, ge=1, le=365)
 
 

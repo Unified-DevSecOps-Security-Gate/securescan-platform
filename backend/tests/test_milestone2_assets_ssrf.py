@@ -1,4 +1,5 @@
 import pytest
+
 from app.core.ssrf import SSRFBlockedError, is_url_in_scope, validate_public_target_url
 
 
@@ -34,9 +35,26 @@ def test_ssrf_blocks_dns_resolving_to_private_ip():
 
 def test_scope_validation():
     scope = {"allowed_paths": ["/api", "/app"], "excluded_paths": ["/api/internal"]}
-    assert is_url_in_scope("https://app.example.com/api/v1/users", "https://app.example.com", scope) is True
-    assert is_url_in_scope("https://app.example.com/api/internal/debug", "https://app.example.com", scope) is False
-    assert is_url_in_scope("https://evil.example.com/api/v1/users", "https://app.example.com", scope) is False
+    assert (
+        is_url_in_scope(
+            "https://app.example.com/api/v1/users", "https://app.example.com", scope
+        )
+        is True
+    )
+    assert (
+        is_url_in_scope(
+            "https://app.example.com/api/internal/debug",
+            "https://app.example.com",
+            scope,
+        )
+        is False
+    )
+    assert (
+        is_url_in_scope(
+            "https://evil.example.com/api/v1/users", "https://app.example.com", scope
+        )
+        is False
+    )
 
 
 @pytest.mark.asyncio
@@ -55,19 +73,30 @@ async def test_asset_lifecycle_verification_and_authorization(client, monkeypatc
     headers = {"Authorization": f"Bearer {token}", "X-Organization-ID": org_id}
 
     # Mock DNS resolution for public target
-    monkeypatch.setattr("app.api.v1.assets.validate_public_target_url", lambda url, allow_http=False: ("app.acme.example", ["93.184.216.34"]))
+    monkeypatch.setattr(
+        "app.api.v1.assets.validate_public_target_url",
+        lambda url, allow_http=False: ("app.acme.example", ["93.184.216.34"]),
+    )
 
     # SSRF target must be rejected
     bad_asset = await client.post(
         "/api/v1/assets",
-        json={"name": "Internal", "asset_type": "website", "target_uri": "https://127.0.0.1"},
+        json={
+            "name": "Internal",
+            "asset_type": "website",
+            "target_uri": "https://127.0.0.1",
+        },
         headers=headers,
     )
     # Note: monkeypatched validate_public_target_url in assets.py, so test real SSRF in unit test above;
     # create valid asset:
     asset_resp = await client.post(
         "/api/v1/assets",
-        json={"name": "Acme Web", "asset_type": "website", "target_uri": "https://app.acme.example"},
+        json={
+            "name": "Acme Web",
+            "asset_type": "website",
+            "target_uri": "https://app.acme.example",
+        },
         headers=headers,
     )
     assert asset_resp.status_code == 201
@@ -96,7 +125,9 @@ async def test_asset_lifecycle_verification_and_authorization(client, monkeypatc
         return True, {"domain": domain, "matched": True}
 
     monkeypatch.setattr("app.api.v1.assets.verify_dns_txt", mock_verify_dns)
-    check = await client.post(f"/api/v1/assets/{asset_id}/verify/check", headers=headers)
+    check = await client.post(
+        f"/api/v1/assets/{asset_id}/verify/check", headers=headers
+    )
     assert check.status_code == 200
     assert check.json()["verification_status"] == "verified"
 

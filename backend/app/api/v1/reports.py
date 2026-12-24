@@ -2,6 +2,7 @@ import csv
 import io
 import json
 from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
@@ -11,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import AuthContext, require_org_roles
 from app.models.assets import Asset
-from app.models.enums import FindingStatus, Role, ScanStatus, Severity, VerificationStatus
+from app.models.enums import (
+    FindingStatus,
+    Role,
+    ScanStatus,
+    Severity,
+    VerificationStatus,
+)
 from app.models.findings import Finding
 from app.models.identity import utcnow
 from app.models.scans import ScanJob
@@ -22,20 +29,35 @@ router = APIRouter(tags=["Dashboard & Reports"])
 
 @router.get("/dashboard/metrics")
 async def get_dashboard_metrics(
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    total_assets = (await db.execute(select(func.count(Asset.id)).where(Asset.org_id == auth.org_id))).scalar() or 0
+    total_assets = (
+        await db.execute(
+            select(func.count(Asset.id)).where(Asset.org_id == auth.org_id)
+        )
+    ).scalar() or 0
     awaiting_verification = (
         await db.execute(
             select(func.count(Asset.id)).where(
-                Asset.org_id == auth.org_id, Asset.verification_status == VerificationStatus.PENDING
+                Asset.org_id == auth.org_id,
+                Asset.verification_status == VerificationStatus.PENDING,
             )
         )
     ).scalar() or 0
 
-    open_statuses = {FindingStatus.OPEN, FindingStatus.IN_PROGRESS, FindingStatus.RETEST_REQUESTED}
-    findings_res = await db.execute(select(Finding).where(Finding.org_id == auth.org_id))
+    open_statuses = {
+        FindingStatus.OPEN,
+        FindingStatus.IN_PROGRESS,
+        FindingStatus.RETEST_REQUESTED,
+    }
+    findings_res = await db.execute(
+        select(Finding).where(Finding.org_id == auth.org_id)
+    )
     all_findings = list(findings_res.scalars().all())
 
     by_severity = {s.value: 0 for s in Severity}
@@ -45,7 +67,11 @@ async def get_dashboard_metrics(
     for f in all_findings:
         if f.status in open_statuses:
             by_severity[f.severity.value] += 1
-        fs = f.first_seen_at if f.first_seen_at.tzinfo else f.first_seen_at.replace(tzinfo=now.tzinfo)
+        fs = (
+            f.first_seen_at
+            if f.first_seen_at.tzinfo
+            else f.first_seen_at.replace(tzinfo=now.tzinfo)
+        )
         if fs >= now - timedelta(days=7):
             new_7d += 1
         if fs >= now - timedelta(days=30):
@@ -54,7 +80,9 @@ async def get_dashboard_metrics(
     scans_res = await db.execute(select(ScanJob).where(ScanJob.org_id == auth.org_id))
     scans = list(scans_res.scalars().all())
     completed = sum(1 for s in scans if s.status == ScanStatus.COMPLETED)
-    finished = sum(1 for s in scans if s.status in {ScanStatus.COMPLETED, ScanStatus.FAILED})
+    finished = sum(
+        1 for s in scans if s.status in {ScanStatus.COMPLETED, ScanStatus.FAILED}
+    )
     scan_success_rate = round((completed / finished) * 100, 1) if finished else 100.0
 
     return {
@@ -72,10 +100,16 @@ async def get_dashboard_metrics(
 async def export_report(
     request: Request,
     fmt: str = Query(default="json", pattern="^(json|csv|sarif|pdf)$"),
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.VIEWER)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.VIEWER)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Finding).where(Finding.org_id == auth.org_id).order_by(Finding.risk_score.desc()))
+    res = await db.execute(
+        select(Finding)
+        .where(Finding.org_id == auth.org_id)
+        .order_by(Finding.risk_score.desc())
+    )
     findings = list(res.scalars().all())
 
     await record_audit_event(
@@ -104,14 +138,38 @@ async def export_report(
             }
             for f in findings
         ]
-        return Response(content=json.dumps(payload, indent=2), media_type="application/json")
+        return Response(
+            content=json.dumps(payload, indent=2), media_type="application/json"
+        )
 
     if fmt == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["ID", "Title", "Severity", "Confidence", "RiskScore", "Location", "CWE", "Status"])
+        writer.writerow(
+            [
+                "ID",
+                "Title",
+                "Severity",
+                "Confidence",
+                "RiskScore",
+                "Location",
+                "CWE",
+                "Status",
+            ]
+        )
         for f in findings:
-            writer.writerow([f.id, f.title, f.severity.value, f.confidence.value, f.risk_score, f.location, f.cwe_id or "", f.status.value])
+            writer.writerow(
+                [
+                    f.id,
+                    f.title,
+                    f.severity.value,
+                    f.confidence.value,
+                    f.risk_score,
+                    f.location,
+                    f.cwe_id or "",
+                    f.status.value,
+                ]
+            )
         return Response(content=buf.getvalue(), media_type="text/csv")
 
     if fmt == "sarif":
@@ -124,16 +182,26 @@ async def export_report(
                     "results": [
                         {
                             "ruleId": f.cwe_id or f.scanner_name,
-                            "level": "error" if f.severity in {Severity.CRITICAL, Severity.HIGH} else "warning",
+                            "level": "error"
+                            if f.severity in {Severity.CRITICAL, Severity.HIGH}
+                            else "warning",
                             "message": {"text": f"{f.title}: {f.explanation}"},
-                            "locations": [{"physicalLocation": {"artifactLocation": {"uri": f.location}}}],
+                            "locations": [
+                                {
+                                    "physicalLocation": {
+                                        "artifactLocation": {"uri": f.location}
+                                    }
+                                }
+                            ],
                         }
                         for f in findings
                     ],
                 }
             ],
         }
-        return Response(content=json.dumps(sarif, indent=2), media_type="application/sarif+json")
+        return Response(
+            content=json.dumps(sarif, indent=2), media_type="application/sarif+json"
+        )
 
     if fmt == "pdf":
         buf = io.BytesIO()
@@ -141,10 +209,16 @@ async def export_report(
         c.setFont("Helvetica-Bold", 16)
         c.drawString(50, 750, "SecureScan Vulnerability Report")
         c.setFont("Helvetica", 10)
-        c.drawString(50, 730, f"Organization: {auth.org_id} | Total Findings: {len(findings)}")
+        c.drawString(
+            50, 730, f"Organization: {auth.org_id} | Total Findings: {len(findings)}"
+        )
         y = 700
         for f in findings[:30]:
-            c.drawString(50, y, f"[{f.severity.value.upper()}] {f.title[:65]} (Risk: {f.risk_score})")
+            c.drawString(
+                50,
+                y,
+                f"[{f.severity.value.upper()}] {f.title[:65]} (Risk: {f.risk_score})",
+            )
             y -= 18
             if y < 60:
                 c.showPage()
@@ -152,4 +226,6 @@ async def export_report(
         c.save()
         return Response(content=buf.getvalue(), media_type="application/pdf")
 
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported format")
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported format"
+    )

@@ -3,7 +3,6 @@ import socket
 from collections.abc import Callable
 from urllib.parse import urlparse
 
-
 BLOCKED_HOSTNAMES = {
     "localhost",
     "localhost.localdomain",
@@ -49,7 +48,11 @@ def validate_public_target_url(
     if not hostname:
         raise SSRFBlockedError("Target URL must include a valid hostname")
 
-    if hostname in BLOCKED_HOSTNAMES or hostname.endswith(".local") or hostname.endswith(".internal"):
+    if (
+        hostname in BLOCKED_HOSTNAMES
+        or hostname.endswith(".local")
+        or hostname.endswith(".internal")
+    ):
         raise SSRFBlockedError(f"Blocked internal/metadata hostname: {hostname}")
 
     # Direct IP literal check
@@ -69,14 +72,18 @@ def validate_public_target_url(
             infos = socket.getaddrinfo(hostname, None)
             ips = list({info[4][0] for info in infos})
         except socket.gaierror as exc:
-            raise SSRFBlockedError(f"DNS resolution failed for {hostname}: {exc}") from exc
+            raise SSRFBlockedError(
+                f"DNS resolution failed for {hostname}: {exc}"
+            ) from exc
 
     if not ips:
         raise SSRFBlockedError(f"No DNS records resolved for {hostname}")
 
     for ip in ips:
         if is_ip_blocked(ip):
-            raise SSRFBlockedError(f"Hostname {hostname} resolved to blocked private/reserved IP {ip}")
+            raise SSRFBlockedError(
+                f"Hostname {hostname} resolved to blocked private/reserved IP {ip}"
+            )
 
     return hostname, ips
 
@@ -88,7 +95,9 @@ def is_url_in_scope(url: str, target_uri: str, scope_config: dict) -> bool:
 
     if candidate_parsed.scheme.lower() not in {"http", "https"}:
         return False
-    if (candidate_parsed.hostname or "").lower() != (target_parsed.hostname or "").lower():
+    if (candidate_parsed.hostname or "").lower() != (
+        target_parsed.hostname or ""
+    ).lower():
         return False
 
     path = candidate_parsed.path or "/"

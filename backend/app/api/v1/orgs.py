@@ -1,5 +1,6 @@
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,25 +26,41 @@ router = APIRouter(prefix="/orgs", tags=["Organizations & RBAC"])
 
 
 @router.get("", response_model=list[OrgResponse])
-async def list_my_orgs(auth: AuthContext = Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+async def list_my_orgs(
+    auth: AuthContext = Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
     if auth.actor_type == "service_account" and auth.org_id:
-        res = await db.execute(select(Organization).where(Organization.id == auth.org_id))
+        res = await db.execute(
+            select(Organization).where(Organization.id == auth.org_id)
+        )
     else:
         res = await db.execute(
-            select(Organization).join(OrgMembership, OrgMembership.org_id == Organization.id).where(OrgMembership.user_id == auth.actor_id)
+            select(Organization)
+            .join(OrgMembership, OrgMembership.org_id == Organization.id)
+            .where(OrgMembership.user_id == auth.actor_id)
         )
     orgs = res.scalars().all()
     return [OrgResponse.model_validate(o, from_attributes=True) for o in orgs]
 
 
 @router.post("", response_model=OrgResponse, status_code=status.HTTP_201_CREATED)
-async def create_org(payload: OrgCreateRequest, request: Request, auth: AuthContext = Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+async def create_org(
+    payload: OrgCreateRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
     if auth.actor_type != "user":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Service accounts cannot create organizations")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Service accounts cannot create organizations",
+        )
     base_slug = re.sub(r"[^a-z0-9]+", "-", payload.name.lower()).strip("-") or "org"
     slug = base_slug
     counter = 1
-    while (await db.execute(select(Organization).where(Organization.slug == slug))).scalar_one_or_none():
+    while (
+        await db.execute(select(Organization).where(Organization.slug == slug))
+    ).scalar_one_or_none():
         slug = f"{base_slug}-{counter}"
         counter += 1
     org = Organization(name=payload.name, slug=slug)
@@ -67,11 +84,17 @@ async def create_org(payload: OrgCreateRequest, request: Request, auth: AuthCont
 @router.get("/{org_id}/members", response_model=list[MemberResponse])
 async def list_members(
     org_id: str,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     if auth.org_id != org_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied"
+        )
     res = await db.execute(
         select(OrgMembership, User)
         .join(User, User.id == OrgMembership.user_id)
@@ -91,7 +114,11 @@ async def list_members(
     ]
 
 
-@router.post("/{org_id}/members/invite", response_model=MemberResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{org_id}/members/invite",
+    response_model=MemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def invite_member(
     org_id: str,
     payload: InviteMemberRequest,
@@ -100,9 +127,14 @@ async def invite_member(
     db: AsyncSession = Depends(get_db),
 ):
     if auth.org_id != org_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied"
+        )
     if payload.role == Role.OWNER and auth.role != Role.OWNER:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can assign owner role")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only owners can assign owner role",
+        )
 
     res = await db.execute(select(User).where(User.email == payload.email.lower()))
     user = res.scalar_one_or_none()
@@ -116,12 +148,18 @@ async def invite_member(
         await db.flush()
 
     existing_mem = await db.execute(
-        select(OrgMembership).where(OrgMembership.org_id == org_id, OrgMembership.user_id == user.id)
+        select(OrgMembership).where(
+            OrgMembership.org_id == org_id, OrgMembership.user_id == user.id
+        )
     )
     if existing_mem.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User is already a member")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="User is already a member"
+        )
 
-    mem = OrgMembership(org_id=org_id, user_id=user.id, role=payload.role, invited_by=auth.actor_id)
+    mem = OrgMembership(
+        org_id=org_id, user_id=user.id, role=payload.role, invited_by=auth.actor_id
+    )
     db.add(mem)
     await db.flush()
 
@@ -156,9 +194,14 @@ async def update_member_role(
     db: AsyncSession = Depends(get_db),
 ):
     if auth.org_id != org_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied"
+        )
     if payload.role == Role.OWNER and auth.role != Role.OWNER:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can grant owner role")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only owners can grant owner role",
+        )
 
     res = await db.execute(
         select(OrgMembership, User)
@@ -167,7 +210,9 @@ async def update_member_role(
     )
     row = res.first()
     if not row:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
+        )
     mem, user = row
     old_role = mem.role.value
     mem.role = payload.role
@@ -179,7 +224,11 @@ async def update_member_role(
         action="member.role_changed",
         resource_type="org_membership",
         resource_id=mem.id,
-        metadata={"target_user_id": user_id, "old_role": old_role, "new_role": payload.role.value},
+        metadata={
+            "target_user_id": user_id,
+            "old_role": old_role,
+            "new_role": payload.role.value,
+        },
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
@@ -193,7 +242,11 @@ async def update_member_role(
     )
 
 
-@router.post("/{org_id}/api-keys", response_model=ApiKeyCreateResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{org_id}/api-keys",
+    response_model=ApiKeyCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_api_key(
     org_id: str,
     payload: ApiKeyCreateRequest,
@@ -202,11 +255,17 @@ async def create_api_key(
     db: AsyncSession = Depends(get_db),
 ):
     if auth.org_id != org_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied"
+        )
 
     raw_key = f"ss_live_{generate_secure_token(24)}"
     prefix = raw_key[:14]
-    expires_at = datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days) if payload.expires_in_days else None
+    expires_at = (
+        datetime.now(UTC) + timedelta(days=payload.expires_in_days)
+        if payload.expires_in_days
+        else None
+    )
 
     api_key = ApiKey(
         org_id=org_id,
@@ -251,11 +310,15 @@ async def update_security_settings(
     db: AsyncSession = Depends(get_db),
 ):
     if auth.org_id != org_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied"
+        )
     res = await db.execute(select(Organization).where(Organization.id == org_id))
     org = res.scalar_one_or_none()
     if not org:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found"
+        )
     if payload.retention_days is not None:
         org.retention_days = payload.retention_days
     if payload.require_mfa_for_privileged is not None:
@@ -284,7 +347,9 @@ async def trigger_retention_purge(
     db: AsyncSession = Depends(get_db),
 ):
     if auth.org_id != org_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied"
+        )
     from app.services.scheduler import purge_expired_retention_data
 
     deleted = await purge_expired_retention_data(db, org_id)
