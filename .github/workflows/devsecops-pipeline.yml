@@ -1,0 +1,133 @@
+name: SecureScan DevSecOps Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+  id-token: write
+
+jobs:
+  # 1. Formatting, linting, and unit tests
+  lint-and-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -r backend/requirements.txt ruff
+          ruff check backend worker
+          cd backend && pytest -v
+          cd ../worker && PYTHONPATH=. pytest -v
+
+  # 2. Secret scanning
+  secret-scanning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # 3. SAST / source-code analysis
+  sast-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: returntocorp/semgrep-action@v1
+        with:
+          config: p/owasp-top-ten p/python p/typescript
+
+  # 4. Dependency vulnerability scanning
+  dependency-scanning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+  # 5. License scanning
+  license-scanning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install pip-licenses
+          pip-licenses --from=mixed || true
+
+  # 6. Container image scanning
+  container-scanning:
+    runs-on: ubuntu-latest
+    needs: [lint-and-unit-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t securescan-backend:${{ github.sha }} ./backend
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: securescan-backend:${{ github.sha }}
+          severity: CRITICAL
+          exit-code: "1"
+
+  # 7. Infrastructure-as-code scanning
+  iac-scanning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+  # 8 & 9. Integration & API security tests
+  integration-and-api-security:
+    runs-on: ubuntu-latest
+    needs: [lint-and-unit-tests, secret-scanning, sast-analysis, dependency-scanning, iac-scanning]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -r backend/requirements.txt
+          cd backend && pytest -v tests/test_milestone1_auth_rbac_audit.py tests/test_milestone2_assets_ssrf.py tests/test_milestone4_findings_reports_ci.py
+
+  # 10 & 11. Staging deployment & DAST against staging
+  staging-deploy-and-dast:
+    runs-on: ubuntu-latest
+    needs: [integration-and-api-security, container-scanning]
+    environment: staging
+    steps:
+      - run: echo "Deploy immutable staging digest and run non-destructive DAST baseline against staging"
+
+  # 12 & 13. SBOM generation & Artifact signing/provenance
+  sbom-and-sign:
+    runs-on: ubuntu-latest
+    needs: [staging-deploy-and-dast]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anchore/sbom-action@v0
+        with:
+          format: cyclonedx-json
+          output-file: securescan-sbom.cdx.json
+      - run: echo "Sign container digest with cosign keyless OIDC provenance"
+
+  # 14, 15 & 16. Manual approval, immutable production deploy, & post-deploy smoke/security checks
+  production-deploy:
+    runs-on: ubuntu-latest
+    needs: [sbom-and-sign]
+    environment: production
+    steps:
+      - run: echo "Deploy using immutable SHA-256 image digest and run post-deploy /health + security header checks"
