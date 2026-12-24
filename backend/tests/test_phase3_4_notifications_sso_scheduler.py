@@ -1,5 +1,6 @@
 import httpx
 import pytest
+
 from app.models.enums import ScanProfile
 from app.models.scans import ScanSchedule
 from app.services.notifications import dispatch_org_notifications, sign_webhook_payload
@@ -7,7 +8,9 @@ from app.services.scheduler import purge_expired_retention_data, run_due_schedul
 
 
 @pytest.mark.asyncio
-async def test_phase3_webhook_dispatch_and_phase4_sso_scheduler(client, db_session, monkeypatch):
+async def test_phase3_webhook_dispatch_and_phase4_sso_scheduler(
+    client, db_session, monkeypatch
+):
     reg = await client.post(
         "/api/v1/auth/register",
         json={
@@ -48,29 +51,51 @@ async def test_phase3_webhook_dispatch_and_phase4_sso_scheduler(client, db_sessi
         transport=httpx.MockTransport(hook_handler),
     )
     assert sent == 1
-    assert captured["sig"] == f"sha256={sign_webhook_payload('whsec_test_12345', captured['body'])}"
+    assert (
+        captured["sig"]
+        == f"sha256={sign_webhook_payload('whsec_test_12345', captured['body'])}"
+    )
     assert b"should_be_redacted" not in captured["body"]
 
     # 2. Phase 4 OIDC SSO callback
     sso_resp = await client.post(
         "/api/v1/auth/oidc/callback",
-        json={"oidc_sub": "oidc|ent-123", "email": "ent@corp.example", "full_name": "Enterprise Owner"},
+        json={
+            "oidc_sub": "oidc|ent-123",
+            "email": "ent@corp.example",
+            "full_name": "Enterprise Owner",
+        },
     )
     assert sso_resp.status_code == 200
     assert sso_resp.json()["org_id"] == org_id
 
     # 3. Phase 4 Scheduled scan runner
-    monkeypatch.setattr("app.api.v1.assets.validate_public_target_url", lambda url, allow_http=False: ("app.ent.example", ["93.184.216.34"]))
-    asset = (await client.post(
-        "/api/v1/assets",
-        json={"name": "Ent App", "asset_type": "website", "target_uri": "https://app.ent.example"},
-        headers=headers,
-    )).json()
+    monkeypatch.setattr(
+        "app.api.v1.assets.validate_public_target_url",
+        lambda url, allow_http=False: ("app.ent.example", ["93.184.216.34"]),
+    )
+    asset = (
+        await client.post(
+            "/api/v1/assets",
+            json={
+                "name": "Ent App",
+                "asset_type": "website",
+                "target_uri": "https://app.ent.example",
+            },
+            headers=headers,
+        )
+    ).json()
     asset_id = asset["id"]
 
-    await client.post(f"/api/v1/assets/{asset_id}/verify/challenge", json={"method": "dns_txt"}, headers=headers)
+    await client.post(
+        f"/api/v1/assets/{asset_id}/verify/challenge",
+        json={"method": "dns_txt"},
+        headers=headers,
+    )
+
     async def mock_dns(d, t):
         return True, {"matched": True}
+
     monkeypatch.setattr("app.api.v1.assets.verify_dns_txt", mock_dns)
     await client.post(f"/api/v1/assets/{asset_id}/verify/check", headers=headers)
     await client.post(
@@ -79,7 +104,14 @@ async def test_phase3_webhook_dispatch_and_phase4_sso_scheduler(client, db_sessi
         headers=headers,
     )
 
-    db_session.add(ScanSchedule(org_id=org_id, asset_id=asset_id, profile=ScanProfile.STANDARD, cron_expr="0 2 * * *"))
+    db_session.add(
+        ScanSchedule(
+            org_id=org_id,
+            asset_id=asset_id,
+            profile=ScanProfile.STANDARD,
+            cron_expr="0 2 * * *",
+        )
+    )
     await db_session.commit()
 
     launched = await run_due_scheduled_scans(db_session)

@@ -1,8 +1,10 @@
-from datetime import datetime, timezone
 import uuid
+from datetime import UTC, datetime
 
 
-def generate_cyclonedx_sbom(project_name: str, dependencies: list[dict[str, str]]) -> dict:
+def generate_cyclonedx_sbom(
+    project_name: str, dependencies: list[dict[str, str]]
+) -> dict:
     """
     Generate a CycloneDX 1.5 JSON SBOM for supported build/application artifacts.
     dependencies: list of {"name": "...", "version": "...", "ecosystem": "pypi|npm|generic"}
@@ -28,7 +30,7 @@ def generate_cyclonedx_sbom(project_name: str, dependencies: list[dict[str, str]
         "serialNumber": f"urn:uuid:{uuid.uuid4()}",
         "version": 1,
         "metadata": {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "component": {"type": "application", "name": project_name},
         },
         "components": components,

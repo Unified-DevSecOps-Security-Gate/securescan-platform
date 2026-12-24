@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 
@@ -17,27 +18,52 @@ async def test_findings_workflow_reports_and_ci_gate(client, monkeypatch):
     org_id = reg.json()["org_id"]
     headers = {"Authorization": f"Bearer {token}", "X-Organization-ID": org_id}
 
-    monkeypatch.setattr("app.api.v1.assets.validate_public_target_url", lambda url, allow_http=False: ("api.sec.example", ["93.184.216.34"]))
-    monkeypatch.setattr("app.api.v1.scans.validate_public_target_url", lambda url, allow_http=False: ("api.sec.example", ["93.184.216.34"]))
+    monkeypatch.setattr(
+        "app.api.v1.assets.validate_public_target_url",
+        lambda url, allow_http=False: ("api.sec.example", ["93.184.216.34"]),
+    )
+    monkeypatch.setattr(
+        "app.api.v1.scans.validate_public_target_url",
+        lambda url, allow_http=False: ("api.sec.example", ["93.184.216.34"]),
+    )
 
-    asset = (await client.post(
-        "/api/v1/assets",
-        json={"name": "Prod API", "asset_type": "api", "target_uri": "https://api.sec.example", "criticality": "critical"},
-        headers=headers,
-    )).json()
+    asset = (
+        await client.post(
+            "/api/v1/assets",
+            json={
+                "name": "Prod API",
+                "asset_type": "api",
+                "target_uri": "https://api.sec.example",
+                "criticality": "critical",
+            },
+            headers=headers,
+        )
+    ).json()
     asset_id = asset["id"]
 
-    await client.post(f"/api/v1/assets/{asset_id}/verify/challenge", json={"method": "dns_txt"}, headers=headers)
+    await client.post(
+        f"/api/v1/assets/{asset_id}/verify/challenge",
+        json={"method": "dns_txt"},
+        headers=headers,
+    )
+
     async def mock_dns(d, t):
         return True, {"matched": True}
+
     monkeypatch.setattr("app.api.v1.assets.verify_dns_txt", mock_dns)
     await client.post(f"/api/v1/assets/{asset_id}/verify/check", headers=headers)
 
-    scan = (await client.post(
-        "/api/v1/scans",
-        json={"asset_id": asset_id, "profile": "api", "confirm_authorization": True},
-        headers=headers,
-    )).json()
+    scan = (
+        await client.post(
+            "/api/v1/scans",
+            json={
+                "asset_id": asset_id,
+                "profile": "api",
+                "confirm_authorization": True,
+            },
+            headers=headers,
+        )
+    ).json()
 
     await client.post(
         f"/api/v1/scans/{scan['id']}/results",
@@ -62,7 +88,9 @@ async def test_findings_workflow_reports_and_ci_gate(client, monkeypatch):
     )
 
     # CI Gate must fail on new confirmed critical finding
-    ci_fail = await client.post("/api/v1/ci/evaluate", json={"scan_job_id": scan["id"]}, headers=headers)
+    ci_fail = await client.post(
+        "/api/v1/ci/evaluate", json={"scan_job_id": scan["id"]}, headers=headers
+    )
     assert ci_fail.status_code == 200
     assert ci_fail.json()["passed"] is False
     assert len(ci_fail.json()["blocking_findings"]) == 1
@@ -72,20 +100,30 @@ async def test_findings_workflow_reports_and_ci_gate(client, monkeypatch):
     assert len(findings) == 1
     fid = findings[0]["id"]
 
-    comment = await client.post(f"/api/v1/findings/{fid}/comments", json={"body": "Investigating with infra team"}, headers=headers)
+    comment = await client.post(
+        f"/api/v1/findings/{fid}/comments",
+        json={"body": "Investigating with infra team"},
+        headers=headers,
+    )
     assert comment.status_code == 201
 
     # Suppress with reason and future expiry -> CI gate should now pass
-    future = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    future = (datetime.now(UTC) + timedelta(days=30)).isoformat()
     sup = await client.post(
         f"/api/v1/findings/{fid}/suppress",
-        json={"suppression_type": "accepted_risk", "reason": "Mitigated by WAF rule pending deploy", "expires_at": future},
+        json={
+            "suppression_type": "accepted_risk",
+            "reason": "Mitigated by WAF rule pending deploy",
+            "expires_at": future,
+        },
         headers=headers,
     )
     assert sup.status_code == 200
     assert sup.json()["status"] == "accepted_risk"
 
-    ci_pass = await client.post("/api/v1/ci/evaluate", json={"scan_job_id": scan["id"]}, headers=headers)
+    ci_pass = await client.post(
+        "/api/v1/ci/evaluate", json={"scan_job_id": scan["id"]}, headers=headers
+    )
     assert ci_pass.json()["passed"] is True
 
     # Dashboard metrics & exports (JSON, CSV, SARIF, PDF)

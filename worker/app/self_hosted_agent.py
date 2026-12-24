@@ -5,13 +5,18 @@ Customers deploy this agent inside private/internal networks so the SecureScan
 cloud control plane can dispatch approved internal scan jobs without exposing
 the customer's private network to other tenants or inbound firewall rules.
 """
+
 import asyncio
 import os
 import socket
+
 import httpx
+
 from app.runner import execute_scan_job
 
-CONTROL_PLANE_URL = os.getenv("SECURESCAN_CONTROL_PLANE_URL", "https://api.securescan.example/api/v1")
+CONTROL_PLANE_URL = os.getenv(
+    "SECURESCAN_CONTROL_PLANE_URL", "https://api.securescan.example/api/v1"
+)
 AGENT_API_KEY = os.getenv("SECURESCAN_AGENT_API_KEY", "")
 AGENT_ORG_ID = os.getenv("SECURESCAN_ORG_ID", "")
 
@@ -31,7 +36,11 @@ async def poll_and_execute_once(client: httpx.AsyncClient) -> int:
     for job in resp.json():
         if job.get("status") != "queued":
             continue
-        asset_resp = await client.get(f"{CONTROL_PLANE_URL}/assets/{job['asset_id']}", headers=headers, timeout=10.0)
+        asset_resp = await client.get(
+            f"{CONTROL_PLANE_URL}/assets/{job['asset_id']}",
+            headers=headers,
+            timeout=10.0,
+        )
         if asset_resp.status_code != 200:
             continue
         asset = asset_resp.json()

@@ -20,32 +20,56 @@ from app.schemas.assets import (
     VerificationCheckResponse,
 )
 from app.services.audit import record_audit_event
-from app.services.verification import build_verification_target, verify_dns_txt, verify_http_file
+from app.services.verification import (
+    build_verification_target,
+    verify_dns_txt,
+    verify_http_file,
+)
 
 router = APIRouter(prefix="/assets", tags=["Assets & Verification"])
 
 
 @router.get("", response_model=list[AssetResponse])
 async def list_assets(
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER,
+            Role.ADMIN,
+            Role.ANALYST,
+            Role.DEVELOPER,
+            Role.VIEWER,
+            Role.SERVICE_ACCOUNT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Asset).where(Asset.org_id == auth.org_id).order_by(Asset.created_at.desc()))
-    return [AssetResponse.model_validate(a, from_attributes=True) for a in res.scalars().all()]
+    res = await db.execute(
+        select(Asset)
+        .where(Asset.org_id == auth.org_id)
+        .order_by(Asset.created_at.desc())
+    )
+    return [
+        AssetResponse.model_validate(a, from_attributes=True)
+        for a in res.scalars().all()
+    ]
 
 
 @router.post("", response_model=AssetResponse, status_code=status.HTTP_201_CREATED)
 async def create_asset(
     payload: AssetCreateRequest,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     if payload.asset_type in {AssetType.WEBSITE, AssetType.API}:
         try:
             validate_public_target_url(payload.target_uri, allow_http=False)
         except SSRFBlockedError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            )
 
     initial_status = (
         VerificationStatus.VERIFIED
@@ -75,7 +99,10 @@ async def create_asset(
         action="asset.created",
         resource_type="asset",
         resource_id=asset.id,
-        metadata={"asset_type": payload.asset_type.value, "target_uri": payload.target_uri},
+        metadata={
+            "asset_type": payload.asset_type.value,
+            "target_uri": payload.target_uri,
+        },
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
@@ -85,13 +112,26 @@ async def create_asset(
 @router.get("/{asset_id}", response_model=AssetResponse)
 async def get_asset(
     asset_id: str,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER,
+            Role.ADMIN,
+            Role.ANALYST,
+            Role.DEVELOPER,
+            Role.VIEWER,
+            Role.SERVICE_ACCOUNT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id))
+    res = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id)
+    )
     asset = res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
     return AssetResponse.model_validate(asset, from_attributes=True)
 
 
@@ -102,10 +142,14 @@ async def update_asset(
     auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id))
+    res = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id)
+    )
     asset = res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
     if payload.name is not None:
         asset.name = payload.name
     if payload.criticality is not None:
@@ -127,10 +171,14 @@ async def delete_asset(
     auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id))
+    res = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id)
+    )
     asset = res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
     await db.delete(asset)
     await record_audit_event(
         db,
@@ -144,20 +192,30 @@ async def delete_asset(
     await db.commit()
 
 
-@router.post("/{asset_id}/verify/challenge", response_model=VerificationChallengeResponse)
+@router.post(
+    "/{asset_id}/verify/challenge", response_model=VerificationChallengeResponse
+)
 async def create_verification_challenge(
     asset_id: str,
     payload: VerificationChallengeRequest,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id))
+    res = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id)
+    )
     asset = res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
 
     token = generate_secure_token(18)
-    location, instructions = build_verification_target(asset.target_uri, payload.method, token)
+    location, instructions = build_verification_target(
+        asset.target_uri, payload.method, token
+    )
     verification = AssetVerification(
         org_id=auth.org_id,
         asset_id=asset.id,
@@ -182,35 +240,53 @@ async def create_verification_challenge(
 async def check_verification(
     asset_id: str,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id))
+    res = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id)
+    )
     asset = res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
 
     vres = await db.execute(
         select(AssetVerification)
-        .where(AssetVerification.asset_id == asset.id, AssetVerification.org_id == auth.org_id)
+        .where(
+            AssetVerification.asset_id == asset.id,
+            AssetVerification.org_id == auth.org_id,
+        )
         .order_by(AssetVerification.created_at.desc())
         .limit(1)
     )
     verification = vres.scalar_one_or_none()
     if not verification:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No verification challenge generated")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No verification challenge generated",
+        )
 
     if verification.method == VerificationMethod.DNS_TXT:
-        ok, evidence = await verify_dns_txt(verification.expected_location, verification.challenge_token)
+        ok, evidence = await verify_dns_txt(
+            verification.expected_location, verification.challenge_token
+        )
     elif verification.method == VerificationMethod.HTTP_FILE:
-        ok, evidence = await verify_http_file(verification.expected_location, verification.challenge_token)
+        ok, evidence = await verify_http_file(
+            verification.expected_location, verification.challenge_token
+        )
     else:
         ok, evidence = True, {"method": "account_upload"}
 
     now = utcnow()
     verification.checked_at = now
     verification.evidence = evidence
-    verification.status = VerificationStatus.VERIFIED if ok else VerificationStatus.FAILED
+    verification.status = (
+        VerificationStatus.VERIFIED if ok else VerificationStatus.FAILED
+    )
     if ok:
         asset.verification_status = VerificationStatus.VERIFIED
         asset.verified_at = now
@@ -224,7 +300,10 @@ async def check_verification(
         action="asset.verification_checked",
         resource_type="asset",
         resource_id=asset.id,
-        metadata={"method": verification.method.value, "status": asset.verification_status.value},
+        metadata={
+            "method": verification.method.value,
+            "status": asset.verification_status.value,
+        },
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
@@ -242,20 +321,34 @@ async def authorize_asset_scan(
     asset_id: str,
     payload: AuthorizeScanRequest,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     if not payload.confirmed:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Explicit confirmation required")
-    res = await db.execute(select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Explicit confirmation required",
+        )
+    res = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id)
+    )
     asset = res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
     if asset.verification_status != VerificationStatus.VERIFIED:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Asset ownership must be verified first")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Asset ownership must be verified first",
+        )
 
     asset.authorization_confirmed_at = utcnow()
-    asset.authorization_confirmed_by = auth.actor_id if auth.actor_type == "user" else None
+    asset.authorization_confirmed_by = (
+        auth.actor_id if auth.actor_type == "user" else None
+    )
     await record_audit_event(
         db,
         org_id=auth.org_id,
@@ -278,10 +371,14 @@ async def add_scan_credential(
     auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id))
+    res = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.org_id == auth.org_id)
+    )
     asset = res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
 
     cred = ScanCredential(
         org_id=auth.org_id,

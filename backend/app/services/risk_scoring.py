@@ -1,4 +1,5 @@
 import hashlib
+
 from app.models.enums import Confidence, Severity
 
 SEVERITY_WEIGHTS = {
@@ -55,6 +56,10 @@ def compute_risk_score(
     return round(min(score, 100.0), 2)
 
 
-def compute_finding_fingerprint(asset_id: str, scanner_name: str, title: str, location: str) -> str:
-    raw = f"{asset_id}|{scanner_name}|{title.strip().lower()}|{location.strip().lower()}"
+def compute_finding_fingerprint(
+    asset_id: str, scanner_name: str, title: str, location: str
+) -> str:
+    raw = (
+        f"{asset_id}|{scanner_name}|{title.strip().lower()}|{location.strip().lower()}"
+    )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()

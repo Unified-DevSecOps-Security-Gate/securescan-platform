@@ -1,4 +1,5 @@
 from datetime import timedelta
+
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,10 +19,16 @@ async def run_due_scheduled_scans(db: AsyncSession) -> int:
 
     for sched in schedules:
         asset_res = await db.execute(
-            select(Asset).where(Asset.id == sched.asset_id, Asset.org_id == sched.org_id)
+            select(Asset).where(
+                Asset.id == sched.asset_id, Asset.org_id == sched.org_id
+            )
         )
         asset = asset_res.scalar_one_or_none()
-        if not asset or asset.verification_status != VerificationStatus.VERIFIED or not asset.authorization_confirmed_at:
+        if (
+            not asset
+            or asset.verification_status != VerificationStatus.VERIFIED
+            or not asset.authorization_confirmed_at
+        ):
             continue
 
         job = ScanJob(
@@ -61,7 +68,9 @@ async def purge_expired_retention_data(db: AsyncSession, org_id: str) -> int:
     stmt = delete(ScanJob).where(
         ScanJob.org_id == org_id,
         ScanJob.created_at < cutoff,
-        ScanJob.status.in_([ScanStatus.COMPLETED, ScanStatus.FAILED, ScanStatus.CANCELLED]),
+        ScanJob.status.in_(
+            [ScanStatus.COMPLETED, ScanStatus.FAILED, ScanStatus.CANCELLED]
+        ),
     )
     result = await db.execute(stmt)
     deleted_count = result.rowcount or 0
@@ -73,7 +82,10 @@ async def purge_expired_retention_data(db: AsyncSession, org_id: str) -> int:
         action="org.retention_purged",
         resource_type="organization",
         resource_id=org_id,
-        metadata={"retention_days": org.retention_days, "deleted_scan_jobs": deleted_count},
+        metadata={
+            "retention_days": org.retention_days,
+            "deleted_scan_jobs": deleted_count,
+        },
     )
     await db.commit()
     return deleted_count

@@ -2,12 +2,22 @@
 Idempotent demo seed script for local development.
 Contains NO real credentials or production secrets.
 """
+
 import asyncio
+
 from sqlalchemy import select
+
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.security import generate_secure_token, hash_password
 from app.models.assets import Asset
-from app.models.enums import AssetType, Confidence, FindingStatus, Role, Severity, VerificationStatus
+from app.models.enums import (
+    AssetType,
+    Confidence,
+    FindingStatus,
+    Role,
+    Severity,
+    VerificationStatus,
+)
 from app.models.findings import Finding
 from app.models.identity import Organization, OrgMembership, User, utcnow
 from app.services.risk_scoring import compute_finding_fingerprint, compute_risk_score
@@ -18,12 +28,16 @@ async def seed_demo_data() -> None:
         await conn.run_sync(Base.metadata.create_all)
 
     async with AsyncSessionLocal() as db:
-        existing = await db.execute(select(Organization).where(Organization.slug == "demo-security-org"))
+        existing = await db.execute(
+            select(Organization).where(Organization.slug == "demo-security-org")
+        )
         if existing.scalar_one_or_none():
             print("Demo data already seeded.")
             return
 
-        org = Organization(name="Demo Security Org", slug="demo-security-org", plan="enterprise")
+        org = Organization(
+            name="Demo Security Org", slug="demo-security-org", plan="enterprise"
+        )
         demo_pw = generate_secure_token(16)
         user = User(
             email="demo-owner@securescan.local",
@@ -43,7 +57,12 @@ async def seed_demo_data() -> None:
             criticality="high",
             internet_exposed=True,
             data_sensitivity="confidential",
-            scope_config={"allowed_paths": ["/"], "excluded_paths": ["/logout"], "max_requests": 200, "max_rps": 3},
+            scope_config={
+                "allowed_paths": ["/"],
+                "excluded_paths": ["/logout"],
+                "max_requests": 200,
+                "max_rps": 3,
+            },
             verification_status=VerificationStatus.VERIFIED,
             verified_at=utcnow(),
             authorization_confirmed_at=utcnow(),
@@ -52,7 +71,12 @@ async def seed_demo_data() -> None:
         db.add(asset)
         await db.flush()
 
-        fp = compute_finding_fingerprint(asset.id, "web_passive_headers", "Missing Content-Security-Policy Header", "https://portal.demo.example")
+        fp = compute_finding_fingerprint(
+            asset.id,
+            "web_passive_headers",
+            "Missing Content-Security-Policy Header",
+            "https://portal.demo.example",
+        )
         finding = Finding(
             org_id=org.id,
             asset_id=asset.id,

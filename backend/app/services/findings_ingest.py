@@ -1,6 +1,8 @@
-from datetime import datetime, timezone
+from datetime import UTC
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.security import redact_secrets
 from app.models.assets import Asset
 from app.models.enums import Confidence, FindingStatus, Severity
@@ -19,7 +21,13 @@ async def ingest_scan_findings(
 ) -> dict[str, int]:
     """Deduplicate findings, evaluate expired suppressions, and record scan occurrences."""
     now = utcnow()
-    stats = {"new": 0, "existing": 0, "reopened": 0, "regressed": 0, "critical_high_new": 0}
+    stats = {
+        "new": 0,
+        "existing": 0,
+        "reopened": 0,
+        "regressed": 0,
+        "critical_high_new": 0,
+    }
     seen_fingerprints: set[str] = set()
 
     for item in raw_findings:
@@ -42,7 +50,11 @@ async def ingest_scan_findings(
         )
 
         existing_res = await db.execute(
-            select(Finding).where(Finding.org_id == asset.org_id, Finding.asset_id == asset.id, Finding.fingerprint == fp)
+            select(Finding).where(
+                Finding.org_id == asset.org_id,
+                Finding.asset_id == asset.id,
+                Finding.fingerprint == fp,
+            )
         )
         finding = existing_res.scalar_one_or_none()
         safe_evidence = redact_secrets(item.get("evidence", {}))
@@ -87,16 +99,26 @@ async def ingest_scan_findings(
             finding.risk_score = risk_score
 
             # Check expired suppression
-            if finding.status in {FindingStatus.ACCEPTED_RISK, FindingStatus.FALSE_POSITIVE}:
+            if finding.status in {
+                FindingStatus.ACCEPTED_RISK,
+                FindingStatus.FALSE_POSITIVE,
+            }:
                 sup_res = await db.execute(
                     select(FindingSuppression)
-                    .where(FindingSuppression.finding_id == finding.id, FindingSuppression.active.is_(True))
+                    .where(
+                        FindingSuppression.finding_id == finding.id,
+                        FindingSuppression.active.is_(True),
+                    )
                     .order_by(FindingSuppression.created_at.desc())
                     .limit(1)
                 )
                 sup = sup_res.scalar_one_or_none()
                 if sup:
-                    exp = sup.expires_at if sup.expires_at.tzinfo else sup.expires_at.replace(tzinfo=timezone.utc)
+                    exp = (
+                        sup.expires_at
+                        if sup.expires_at.tzinfo
+                        else sup.expires_at.replace(tzinfo=UTC)
+                    )
                     if exp < now:
                         sup.active = False
                         finding.status = FindingStatus.OPEN

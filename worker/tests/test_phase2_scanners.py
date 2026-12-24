@@ -1,5 +1,6 @@
 import json
 import zipfile
+
 from app.scanners.desktop_static import analyze_desktop_package
 from app.scanners.mobile_static import analyze_android_artifact
 from app.scanners.sbom_scanner import generate_cyclonedx_sbom
@@ -10,12 +11,12 @@ def test_android_apk_static_analyzer(tmp_path):
     with zipfile.ZipFile(apk_path, "w") as zf:
         zf.writestr(
             "AndroidManifest.xml",
-            '<manifest>'
+            "<manifest>"
             '<uses-permission android:name="android.permission.READ_SMS"/>'
             '<application android:debuggable="true" android:usesCleartextTraffic="true">'
             '<activity android:name=".DeepActivity" android:exported="true">'
             '<intent-filter><data android:scheme="http" android:host="app.example"/></intent-filter>'
-            '</activity></application></manifest>',
+            "</activity></application></manifest>",
         )
         zf.writestr(
             "res/xml/network_security_config.xml",
@@ -56,6 +57,9 @@ def test_desktop_static_and_sbom(tmp_path):
     assert "Unsigned Desktop Binary / Installer" in titles
     assert any("electron" in t for t in titles)
 
-    sbom = generate_cyclonedx_sbom("securescan-desktop", [{"name": "electron", "version": "28.1.0", "ecosystem": "npm"}])
+    sbom = generate_cyclonedx_sbom(
+        "securescan-desktop",
+        [{"name": "electron", "version": "28.1.0", "ecosystem": "npm"}],
+    )
     assert sbom["bomFormat"] == "CycloneDX"
     assert sbom["components"][0]["purl"] == "pkg:npm/electron@28.1.0"
