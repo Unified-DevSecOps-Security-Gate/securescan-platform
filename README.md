@@ -1,6 +1,6 @@
-# uniified
+# Unified-DevSecOps-Security-Gate
 
-**SecureScan** is a defensive-by-design, multi-tenant SaaS platform for authorized vulnerability discovery, triage, and remediation across websites, APIs, mobile applications, desktop applications, and CI/CD pipelines.
+**Unified-DevSecOps-Security-Gate** is a defensive-by-design, multi-tenant SaaS platform for authorized vulnerability discovery, triage, and remediation across websites, APIs, mobile applications, desktop applications, and CI/CD pipelines.
 
 ## Core Security Principles
 
