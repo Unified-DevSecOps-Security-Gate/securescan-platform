@@ -1,4 +1,5 @@
-from datetime import timezone
+from datetime import UTC
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import AuthContext, require_org_roles
 from app.models.enums import FindingStatus, Role, Severity, SuppressionType
-from app.models.findings import Finding, FindingComment, FindingOccurrence, FindingSuppression
+from app.models.findings import (
+    Finding,
+    FindingComment,
+    FindingOccurrence,
+    FindingSuppression,
+)
 from app.models.identity import utcnow
 from app.schemas.findings import (
     FindingCommentRequest,
@@ -27,7 +33,16 @@ async def list_findings(
     asset_id: str | None = Query(default=None),
     assigned_to: str | None = Query(default=None),
     search: str | None = Query(default=None),
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER,
+            Role.ADMIN,
+            Role.ANALYST,
+            Role.DEVELOPER,
+            Role.VIEWER,
+            Role.SERVICE_ACCOUNT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(Finding).where(Finding.org_id == auth.org_id)
@@ -43,30 +58,61 @@ async def list_findings(
         stmt = stmt.where(Finding.title.ilike(f"%{search}%"))
     stmt = stmt.order_by(Finding.risk_score.desc(), Finding.last_seen_at.desc())
     res = await db.execute(stmt)
-    return [FindingResponse.model_validate(f, from_attributes=True) for f in res.scalars().all()]
+    return [
+        FindingResponse.model_validate(f, from_attributes=True)
+        for f in res.scalars().all()
+    ]
 
 
 @router.get("/{finding_id}")
 async def get_finding_detail(
     finding_id: str,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id))
+    res = await db.execute(
+        select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id)
+    )
     finding = res.scalar_one_or_none()
     if not finding:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found"
+        )
 
     comments_res = await db.execute(
-        select(FindingComment).where(FindingComment.finding_id == finding.id, FindingComment.org_id == auth.org_id).order_by(FindingComment.created_at.asc())
+        select(FindingComment)
+        .where(
+            FindingComment.finding_id == finding.id,
+            FindingComment.org_id == auth.org_id,
+        )
+        .order_by(FindingComment.created_at.asc())
     )
     occ_res = await db.execute(
-        select(FindingOccurrence).where(FindingOccurrence.finding_id == finding.id, FindingOccurrence.org_id == auth.org_id).order_by(FindingOccurrence.detected_at.desc())
+        select(FindingOccurrence)
+        .where(
+            FindingOccurrence.finding_id == finding.id,
+            FindingOccurrence.org_id == auth.org_id,
+        )
+        .order_by(FindingOccurrence.detected_at.desc())
     )
     return {
         "finding": FindingResponse.model_validate(finding, from_attributes=True),
-        "comments": [FindingCommentResponse.model_validate(c, from_attributes=True) for c in comments_res.scalars().all()],
-        "history": [{"scan_job_id": o.scan_job_id, "state": o.state_at_scan, "detected_at": o.detected_at} for o in occ_res.scalars().all()],
+        "comments": [
+            FindingCommentResponse.model_validate(c, from_attributes=True)
+            for c in comments_res.scalars().all()
+        ],
+        "history": [
+            {
+                "scan_job_id": o.scan_job_id,
+                "state": o.state_at_scan,
+                "detected_at": o.detected_at,
+            }
+            for o in occ_res.scalars().all()
+        ],
     }
 
 
@@ -75,17 +121,29 @@ async def update_finding(
     finding_id: str,
     payload: FindingUpdateRequest,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id))
+    res = await db.execute(
+        select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id)
+    )
     finding = res.scalar_one_or_none()
     if not finding:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found"
+        )
 
     if payload.status is not None:
-        if payload.status in {FindingStatus.ACCEPTED_RISK, FindingStatus.FALSE_POSITIVE}:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use /suppress endpoint with reason and expiry date")
+        if payload.status in {
+            FindingStatus.ACCEPTED_RISK,
+            FindingStatus.FALSE_POSITIVE,
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Use /suppress endpoint with reason and expiry date",
+            )
         finding.status = payload.status
     if payload.assigned_to is not None:
         finding.assigned_to = payload.assigned_to
@@ -113,17 +171,30 @@ async def suppress_finding(
     finding_id: str,
     payload: FindingSuppressRequest,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    exp = payload.expires_at if payload.expires_at.tzinfo else payload.expires_at.replace(tzinfo=timezone.utc)
+    exp = (
+        payload.expires_at
+        if payload.expires_at.tzinfo
+        else payload.expires_at.replace(tzinfo=UTC)
+    )
     if exp <= utcnow():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Suppression expiry must be in the future")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Suppression expiry must be in the future",
+        )
 
-    res = await db.execute(select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id))
+    res = await db.execute(
+        select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id)
+    )
     finding = res.scalar_one_or_none()
     if not finding:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found"
+        )
 
     sup = FindingSuppression(
         org_id=auth.org_id,
@@ -148,7 +219,11 @@ async def suppress_finding(
         action="finding.suppressed",
         resource_type="finding",
         resource_id=finding.id,
-        metadata={"type": payload.suppression_type.value, "reason": payload.reason, "expires_at": exp.isoformat()},
+        metadata={
+            "type": payload.suppression_type.value,
+            "reason": payload.reason,
+            "expires_at": exp.isoformat(),
+        },
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
@@ -159,13 +234,19 @@ async def suppress_finding(
 async def request_retest(
     finding_id: str,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id))
+    res = await db.execute(
+        select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id)
+    )
     finding = res.scalar_one_or_none()
     if not finding:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found"
+        )
     finding.status = FindingStatus.RETEST_REQUESTED
     await record_audit_event(
         db,
@@ -180,16 +261,26 @@ async def request_retest(
     return FindingResponse.model_validate(finding, from_attributes=True)
 
 
-@router.post("/{finding_id}/comments", response_model=FindingCommentResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{finding_id}/comments",
+    response_model=FindingCommentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def add_comment(
     finding_id: str,
     payload: FindingCommentRequest,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id))
+    res = await db.execute(
+        select(Finding).where(Finding.id == finding_id, Finding.org_id == auth.org_id)
+    )
     if not res.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found"
+        )
     comment = FindingComment(
         org_id=auth.org_id,
         finding_id=finding_id,

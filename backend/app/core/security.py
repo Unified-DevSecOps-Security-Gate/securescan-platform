@@ -2,7 +2,7 @@ import base64
 import hashlib
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -16,8 +16,12 @@ from app.core.config import get_settings
 _ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
 
 SECRET_PATTERNS = [
-    re.compile(r"(?i)(authorization\s*[:=]\s*)(bearer\s+[a-z0-9\-._~+/]+=*|basic\s+[a-z0-9+/=]+)"),
-    re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|pwd)\s*[:=]\s*['\"]?([a-z0-9\-._~+/]{6,})['\"]?"),
+    re.compile(
+        r"(?i)(authorization\s*[:=]\s*)(bearer\s+[a-z0-9\-._~+/]+=*|basic\s+[a-z0-9+/=]+)"
+    ),
+    re.compile(
+        r"(?i)(api[_-]?key|token|secret|password|passwd|pwd)\s*[:=]\s*['\"]?([a-z0-9\-._~+/]{6,})['\"]?"
+    ),
     re.compile(r"\b(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b"),
 ]
 
@@ -70,8 +74,10 @@ def create_access_token(
     expires_delta: timedelta | None = None,
 ) -> str:
     settings = get_settings()
-    now = datetime.now(timezone.utc)
-    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    now = datetime.now(UTC)
+    expire = now + (
+        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
     payload: dict[str, Any] = {
         "sub": subject,
         "iat": int(now.timestamp()),
@@ -84,12 +90,16 @@ def create_access_token(
         payload["org_id"] = org_id
     if role:
         payload["role"] = role
-    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return jwt.encode(
+        payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM
+    )
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
     settings = get_settings()
-    return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    return jwt.decode(
+        token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
+    )
 
 
 def generate_mfa_secret() -> str:
@@ -107,7 +117,18 @@ def redact_secrets(data: Any) -> Any:
         redacted = {}
         for k, v in data.items():
             kl = str(k).lower()
-            if any(s in kl for s in ("password", "secret", "token", "api_key", "authorization", "cookie", "credential")):
+            if any(
+                s in kl
+                for s in (
+                    "password",
+                    "secret",
+                    "token",
+                    "api_key",
+                    "authorization",
+                    "cookie",
+                    "credential",
+                )
+            ):
                 redacted[k] = "[REDACTED]"
             else:
                 redacted[k] = redact_secrets(v)
@@ -117,6 +138,13 @@ def redact_secrets(data: Any) -> Any:
     if isinstance(data, str):
         text = data
         for pattern in SECRET_PATTERNS:
-            text = pattern.sub(lambda m: f"{m.group(1)}[REDACTED]" if m.lastindex and m.lastindex >= 2 else "[REDACTED]", text)
+            text = pattern.sub(
+                lambda m: (
+                    f"{m.group(1)}[REDACTED]"
+                    if m.lastindex and m.lastindex >= 2
+                    else "[REDACTED]"
+                ),
+                text,
+            )
         return text
     return data

@@ -1,4 +1,5 @@
 import pytest
+
 from app.models.enums import Confidence, Severity
 from app.services.risk_scoring import compute_risk_score
 
@@ -40,28 +41,53 @@ async def test_scan_lifecycle_and_deduplication(client, monkeypatch):
     org_id = reg.json()["org_id"]
     headers = {"Authorization": f"Bearer {token}", "X-Organization-ID": org_id}
 
-    monkeypatch.setattr("app.api.v1.assets.validate_public_target_url", lambda url, allow_http=False: ("app.scan.example", ["93.184.216.34"]))
-    monkeypatch.setattr("app.api.v1.scans.validate_public_target_url", lambda url, allow_http=False: ("app.scan.example", ["93.184.216.34"]))
+    monkeypatch.setattr(
+        "app.api.v1.assets.validate_public_target_url",
+        lambda url, allow_http=False: ("app.scan.example", ["93.184.216.34"]),
+    )
+    monkeypatch.setattr(
+        "app.api.v1.scans.validate_public_target_url",
+        lambda url, allow_http=False: ("app.scan.example", ["93.184.216.34"]),
+    )
 
     asset_resp = await client.post(
         "/api/v1/assets",
-        json={"name": "App", "asset_type": "website", "target_uri": "https://app.scan.example", "criticality": "high"},
+        json={
+            "name": "App",
+            "asset_type": "website",
+            "target_uri": "https://app.scan.example",
+            "criticality": "high",
+        },
         headers=headers,
     )
     asset_id = asset_resp.json()["id"]
 
-    blocked = await client.post("/api/v1/scans", json={"asset_id": asset_id, "profile": "standard"}, headers=headers)
+    blocked = await client.post(
+        "/api/v1/scans",
+        json={"asset_id": asset_id, "profile": "standard"},
+        headers=headers,
+    )
     assert blocked.status_code == 403
 
-    await client.post(f"/api/v1/assets/{asset_id}/verify/challenge", json={"method": "dns_txt"}, headers=headers)
+    await client.post(
+        f"/api/v1/assets/{asset_id}/verify/challenge",
+        json={"method": "dns_txt"},
+        headers=headers,
+    )
+
     async def mock_dns(d, t):
         return True, {"matched": True}
+
     monkeypatch.setattr("app.api.v1.assets.verify_dns_txt", mock_dns)
     await client.post(f"/api/v1/assets/{asset_id}/verify/check", headers=headers)
 
     scan1 = await client.post(
         "/api/v1/scans",
-        json={"asset_id": asset_id, "profile": "standard", "confirm_authorization": True},
+        json={
+            "asset_id": asset_id,
+            "profile": "standard",
+            "confirm_authorization": True,
+        },
         headers=headers,
     )
     assert scan1.status_code == 201
@@ -97,7 +123,11 @@ async def test_scan_lifecycle_and_deduplication(client, monkeypatch):
 
     res1 = await client.post(
         f"/api/v1/scans/{scan1_id}/results",
-        json={"worker_id": "worker-test-1", "status": "completed", "findings": findings},
+        json={
+            "worker_id": "worker-test-1",
+            "status": "completed",
+            "findings": findings,
+        },
         headers=headers,
     )
     assert res1.status_code == 200
@@ -112,7 +142,11 @@ async def test_scan_lifecycle_and_deduplication(client, monkeypatch):
     scan2_id = scan2.json()["id"]
     res2 = await client.post(
         f"/api/v1/scans/{scan2_id}/results",
-        json={"worker_id": "worker-test-2", "status": "completed", "findings": findings},
+        json={
+            "worker_id": "worker-test-2",
+            "status": "completed",
+            "findings": findings,
+        },
         headers=headers,
     )
     assert res2.status_code == 200

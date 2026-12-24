@@ -1,4 +1,5 @@
 import json
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +9,13 @@ from app.core.database import get_db
 from app.core.deps import AuthContext, require_org_roles
 from app.core.ssrf import SSRFBlockedError, validate_public_target_url
 from app.models.assets import Asset
-from app.models.enums import AssetType, Role, ScanProfile, ScanStatus, VerificationStatus
+from app.models.enums import (
+    AssetType,
+    Role,
+    ScanProfile,
+    ScanStatus,
+    VerificationStatus,
+)
 from app.models.findings import FindingOccurrence
 from app.models.identity import Organization, utcnow
 from app.models.scans import ScanJob, ScanSchedule
@@ -46,7 +53,9 @@ async def _publish_scan_job(job: ScanJob, target_uri: str) -> None:
                 }
             ).encode("utf-8")
             await ch.default_exchange.publish(
-                aio_pika.Message(body=msg, delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
+                aio_pika.Message(
+                    body=msg, delivery_mode=aio_pika.DeliveryMode.PERSISTENT
+                ),
                 routing_key="securescan.jobs",
             )
     except Exception:
@@ -56,30 +65,57 @@ async def _publish_scan_job(job: ScanJob, target_uri: str) -> None:
 
 @router.get("", response_model=list[ScanJobResponse])
 async def list_scans(
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER,
+            Role.ADMIN,
+            Role.ANALYST,
+            Role.DEVELOPER,
+            Role.VIEWER,
+            Role.SERVICE_ACCOUNT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(ScanJob).where(ScanJob.org_id == auth.org_id).order_by(ScanJob.created_at.desc()))
-    return [ScanJobResponse.model_validate(j, from_attributes=True) for j in res.scalars().all()]
+    res = await db.execute(
+        select(ScanJob)
+        .where(ScanJob.org_id == auth.org_id)
+        .order_by(ScanJob.created_at.desc())
+    )
+    return [
+        ScanJobResponse.model_validate(j, from_attributes=True)
+        for j in res.scalars().all()
+    ]
 
 
 @router.post("", response_model=ScanJobResponse, status_code=status.HTTP_201_CREATED)
 async def launch_scan(
     payload: ScanCreateRequest,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.SERVICE_ACCOUNT)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     settings = get_settings()
     if settings.KILL_SWITCH_ACTIVE_SCANS and payload.profile != ScanProfile.PASSIVE:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Active scanning temporarily paused by kill switch")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Active scanning temporarily paused by kill switch",
+        )
 
-    asset_res = await db.execute(select(Asset).where(Asset.id == payload.asset_id, Asset.org_id == auth.org_id))
+    asset_res = await db.execute(
+        select(Asset).where(Asset.id == payload.asset_id, Asset.org_id == auth.org_id)
+    )
     asset = asset_res.scalar_one_or_none()
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
 
-    org_res = await db.execute(select(Organization).where(Organization.id == auth.org_id))
+    org_res = await db.execute(
+        select(Organization).where(Organization.id == auth.org_id)
+    )
     org = org_res.scalar_one()
 
     is_passive = payload.profile == ScanProfile.PASSIVE
@@ -93,7 +129,9 @@ async def launch_scan(
     if not is_passive and not asset.authorization_confirmed_at:
         if payload.confirm_authorization:
             asset.authorization_confirmed_at = utcnow()
-            asset.authorization_confirmed_by = auth.actor_id if auth.actor_type == "user" else None
+            asset.authorization_confirmed_by = (
+                auth.actor_id if auth.actor_type == "user" else None
+            )
         else:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -104,7 +142,9 @@ async def launch_scan(
         try:
             validate_public_target_url(asset.target_uri, allow_http=False)
         except SSRFBlockedError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            )
 
     job = ScanJob(
         org_id=auth.org_id,
@@ -138,14 +178,24 @@ async def launch_scan(
 async def compare_scans(
     base: str = Query(...),
     head: str = Query(...),
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     base_occ = await db.execute(
-        select(FindingOccurrence.finding_id).where(FindingOccurrence.org_id == auth.org_id, FindingOccurrence.scan_job_id == base)
+        select(FindingOccurrence.finding_id).where(
+            FindingOccurrence.org_id == auth.org_id,
+            FindingOccurrence.scan_job_id == base,
+        )
     )
     head_occ = await db.execute(
-        select(FindingOccurrence.finding_id).where(FindingOccurrence.org_id == auth.org_id, FindingOccurrence.scan_job_id == head)
+        select(FindingOccurrence.finding_id).where(
+            FindingOccurrence.org_id == auth.org_id,
+            FindingOccurrence.scan_job_id == head,
+        )
     )
     base_ids = set(base_occ.scalars().all())
     head_ids = set(head_occ.scalars().all())
@@ -161,13 +211,26 @@ async def compare_scans(
 @router.get("/{scan_id}", response_model=ScanJobResponse)
 async def get_scan(
     scan_id: str,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.DEVELOPER, Role.VIEWER, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(
+            Role.OWNER,
+            Role.ADMIN,
+            Role.ANALYST,
+            Role.DEVELOPER,
+            Role.VIEWER,
+            Role.SERVICE_ACCOUNT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(ScanJob).where(ScanJob.id == scan_id, ScanJob.org_id == auth.org_id))
+    res = await db.execute(
+        select(ScanJob).where(ScanJob.id == scan_id, ScanJob.org_id == auth.org_id)
+    )
     job = res.scalar_one_or_none()
     if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found"
+        )
     return ScanJobResponse.model_validate(job, from_attributes=True)
 
 
@@ -175,15 +238,23 @@ async def get_scan(
 async def cancel_scan(
     scan_id: str,
     request: Request,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(ScanJob).where(ScanJob.id == scan_id, ScanJob.org_id == auth.org_id))
+    res = await db.execute(
+        select(ScanJob).where(ScanJob.id == scan_id, ScanJob.org_id == auth.org_id)
+    )
     job = res.scalar_one_or_none()
     if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found"
+        )
     if job.status in {ScanStatus.COMPLETED, ScanStatus.FAILED, ScanStatus.CANCELLED}:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Scan already finished")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Scan already finished"
+        )
     job.status = ScanStatus.CANCELLED
     job.finished_at = utcnow()
     await record_audit_event(
@@ -203,17 +274,25 @@ async def cancel_scan(
 async def submit_worker_results(
     scan_id: str,
     payload: WorkerResultsPayload,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.SERVICE_ACCOUNT)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(ScanJob).where(ScanJob.id == scan_id, ScanJob.org_id == auth.org_id))
+    res = await db.execute(
+        select(ScanJob).where(ScanJob.id == scan_id, ScanJob.org_id == auth.org_id)
+    )
     job = res.scalar_one_or_none()
     if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found"
+        )
     if job.status == ScanStatus.CANCELLED:
         return ScanJobResponse.model_validate(job, from_attributes=True)
 
-    asset_res = await db.execute(select(Asset).where(Asset.id == job.asset_id, Asset.org_id == auth.org_id))
+    asset_res = await db.execute(
+        select(Asset).where(Asset.id == job.asset_id, Asset.org_id == auth.org_id)
+    )
     asset = asset_res.scalar_one()
 
     stats = await ingest_scan_findings(
@@ -246,22 +325,37 @@ async def submit_worker_results(
 
 @router.get("/schedules/list", response_model=list[ScheduleResponse])
 async def list_schedules(
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.VIEWER)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.VIEWER)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(ScanSchedule).where(ScanSchedule.org_id == auth.org_id))
-    return [ScheduleResponse.model_validate(s, from_attributes=True) for s in res.scalars().all()]
+    res = await db.execute(
+        select(ScanSchedule).where(ScanSchedule.org_id == auth.org_id)
+    )
+    return [
+        ScheduleResponse.model_validate(s, from_attributes=True)
+        for s in res.scalars().all()
+    ]
 
 
-@router.post("/schedules", response_model=ScheduleResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/schedules", response_model=ScheduleResponse, status_code=status.HTTP_201_CREATED
+)
 async def create_schedule(
     payload: ScheduleCreateRequest,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    asset_res = await db.execute(select(Asset).where(Asset.id == payload.asset_id, Asset.org_id == auth.org_id))
+    asset_res = await db.execute(
+        select(Asset).where(Asset.id == payload.asset_id, Asset.org_id == auth.org_id)
+    )
     if not asset_res.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found"
+        )
     sched = ScanSchedule(
         org_id=auth.org_id,
         asset_id=payload.asset_id,

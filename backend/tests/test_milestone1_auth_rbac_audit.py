@@ -1,6 +1,7 @@
 import pyotp
 import pytest
 from sqlalchemy import select
+
 from app.core.security import redact_secrets
 from app.models.platform import AuditLog
 from app.services.audit import verify_audit_chain
@@ -24,7 +25,9 @@ async def test_register_login_mfa_and_security_headers(client):
     token = reg.json()["access_token"]
 
     # Setup MFA
-    mfa_setup = await client.post("/api/v1/auth/mfa/setup", headers={"Authorization": f"Bearer {token}"})
+    mfa_setup = await client.post(
+        "/api/v1/auth/mfa/setup", headers={"Authorization": f"Bearer {token}"}
+    )
     assert mfa_setup.status_code == 200
     secret = mfa_setup.json()["secret"]
     code = pyotp.TOTP(secret).now()
@@ -46,7 +49,11 @@ async def test_register_login_mfa_and_security_headers(client):
     # Login with valid MFA code succeeds
     good_login = await client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@acme.example", "password": "StrongPassword!2026", "mfa_code": pyotp.TOTP(secret).now()},
+        json={
+            "email": "owner@acme.example",
+            "password": "StrongPassword!2026",
+            "mfa_code": pyotp.TOTP(secret).now(),
+        },
     )
     assert good_login.status_code == 200
 
@@ -89,7 +96,11 @@ async def test_rbac_and_tenant_isolation(client):
     # Invite a Viewer to Org A
     inv = await client.post(
         f"/api/v1/orgs/{org_a}/members/invite",
-        json={"email": "viewer@orga.example", "full_name": "Vic Viewer", "role": "viewer"},
+        json={
+            "email": "viewer@orga.example",
+            "full_name": "Vic Viewer",
+            "role": "viewer",
+        },
         headers={"Authorization": f"Bearer {token_a}", "X-Organization-ID": org_a},
     )
     assert inv.status_code == 201
@@ -141,7 +152,9 @@ async def test_audit_log_hash_chain_and_redaction(client, db_session):
     assert verify_resp.json()["entries_checked"] >= 2
 
     # Tamper with an audit log entry directly in DB and verify chain detects tampering
-    res = await db_session.execute(select(AuditLog).where(AuditLog.org_id == org_id).limit(1))
+    res = await db_session.execute(
+        select(AuditLog).where(AuditLog.org_id == org_id).limit(1)
+    )
     entry = res.scalar_one()
     entry.action = "tampered.action"
     await db_session.commit()
@@ -153,7 +166,10 @@ async def test_audit_log_hash_chain_and_redaction(client, db_session):
 def test_secret_redaction():
     sample = {
         "authorization": "Bearer supersecrettoken12345",
-        "nested": {"api_key": "ss_live_1234567890", "note": "token=ghp_abcdefghijklmnopqrstuvwxyz123456"},
+        "nested": {
+            "api_key": "ss_live_1234567890",
+            "note": "token=ghp_abcdefghijklmnopqrstuvwxyz123456",
+        },
     }
     redacted = redact_secrets(sample)
     assert redacted["authorization"] == "[REDACTED]"

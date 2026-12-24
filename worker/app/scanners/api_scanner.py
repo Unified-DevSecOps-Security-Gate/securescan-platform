@@ -9,7 +9,14 @@ async def run_api_checks(client: httpx.AsyncClient, target_uri: str) -> list[dic
     resp = await client.get(target_uri, follow_redirects=False)
     body_lower = resp.text.lower()
 
-    if any(marker in body_lower for marker in ("traceback (most recent call last)", "sqlalchemy.exc", "at java.lang.")):
+    if any(
+        marker in body_lower
+        for marker in (
+            "traceback (most recent call last)",
+            "sqlalchemy.exc",
+            "at java.lang.",
+        )
+    ):
         findings.append(
             {
                 "title": "Verbose Internal Stack Trace Exposed in API Error",
@@ -25,7 +32,9 @@ async def run_api_checks(client: httpx.AsyncClient, target_uri: str) -> list[dic
                 "explanation": "The API returned internal stack-trace details in its response.",
                 "reproduction_safe": f"Request {target_uri} and inspect the error payload.",
                 "remediation": "Return generic error messages to clients and log detailed errors server-side only.",
-                "references": ["https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"],
+                "references": [
+                    "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+                ],
             }
         )
     return findings

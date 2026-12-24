@@ -1,6 +1,7 @@
 import io
 import shutil
 import zipfile
+
 import pytest
 
 
@@ -32,11 +33,17 @@ async def test_phase2_artifact_upload_validation_and_isolation(client):
     org_b = reg_b.json()["org_id"]
 
     # Create mobile asset
-    asset = (await client.post(
-        "/api/v1/assets",
-        json={"name": "Android App", "asset_type": "mobile", "target_uri": "com.example.app"},
-        headers=headers_a,
-    )).json()
+    asset = (
+        await client.post(
+            "/api/v1/assets",
+            json={
+                "name": "Android App",
+                "asset_type": "mobile",
+                "target_uri": "com.example.app",
+            },
+            headers=headers_a,
+        )
+    ).json()
     asset_id = asset["id"]
 
     # Reject invalid magic bytes
@@ -50,12 +57,21 @@ async def test_phase2_artifact_upload_validation_and_isolation(client):
     # Valid APK (ZIP) upload succeeds and queues mobile_static scan
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("AndroidManifest.xml", '<manifest><application android:debuggable="true"/></manifest>')
+        zf.writestr(
+            "AndroidManifest.xml",
+            '<manifest><application android:debuggable="true"/></manifest>',
+        )
     buf.seek(0)
 
     good_upload = await client.post(
         f"/api/v1/assets/{asset_id}/artifacts",
-        files={"file": ("app-release.apk", buf.read(), "application/vnd.android.package-archive")},
+        files={
+            "file": (
+                "app-release.apk",
+                buf.read(),
+                "application/vnd.android.package-archive",
+            )
+        },
         headers=headers_a,
     )
     assert good_upload.status_code == 201

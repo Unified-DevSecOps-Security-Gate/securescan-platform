@@ -43,12 +43,21 @@ class CiEvaluateRequest(BaseModel):
 
 @router.get("/integrations")
 async def list_integrations(
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     res = await db.execute(select(Integration).where(Integration.org_id == auth.org_id))
     return [
-        {"id": i.id, "type": i.integration_type, "name": i.name, "config": i.config, "enabled": i.enabled, "created_at": i.created_at}
+        {
+            "id": i.id,
+            "type": i.integration_type,
+            "name": i.name,
+            "config": i.config,
+            "enabled": i.enabled,
+            "created_at": i.created_at,
+        }
         for i in res.scalars().all()
     ]
 
@@ -65,7 +74,9 @@ async def create_integration(
         integration_type=payload.integration_type,
         name=payload.name,
         config=payload.config,
-        secret_enc=encrypt_secret(payload.secret_value) if payload.secret_value else None,
+        secret_enc=encrypt_secret(payload.secret_value)
+        if payload.secret_value
+        else None,
     )
     db.add(integ)
     await db.flush()
@@ -80,7 +91,12 @@ async def create_integration(
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
-    return {"id": integ.id, "type": integ.integration_type, "name": integ.name, "enabled": integ.enabled}
+    return {
+        "id": integ.id,
+        "type": integ.integration_type,
+        "name": integ.name,
+        "enabled": integ.enabled,
+    }
 
 
 @router.delete("/integrations/{integration_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -90,10 +106,16 @@ async def delete_integration(
     auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(Integration).where(Integration.id == integration_id, Integration.org_id == auth.org_id))
+    res = await db.execute(
+        select(Integration).where(
+            Integration.id == integration_id, Integration.org_id == auth.org_id
+        )
+    )
     integ = res.scalar_one_or_none()
     if not integ:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Integration not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Integration not found"
+        )
     await db.delete(integ)
     await record_audit_event(
         db,
@@ -122,18 +144,29 @@ async def create_ci_policy(
     )
     db.add(pol)
     await db.commit()
-    return {"id": pol.id, "name": pol.name, "fail_on_severity": pol.fail_on_severity, "new_only": pol.new_only}
+    return {
+        "id": pol.id,
+        "name": pol.name,
+        "fail_on_severity": pol.fail_on_severity,
+        "new_only": pol.new_only,
+    }
 
 
 @router.post("/ci/evaluate")
 async def evaluate_ci_gate(
     payload: CiEvaluateRequest,
-    auth: AuthContext = Depends(require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.SERVICE_ACCOUNT)),
+    auth: AuthContext = Depends(
+        require_org_roles(Role.OWNER, Role.ADMIN, Role.ANALYST, Role.SERVICE_ACCOUNT)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     pol = None
     if payload.policy_id:
-        pol_res = await db.execute(select(CiPolicy).where(CiPolicy.id == payload.policy_id, CiPolicy.org_id == auth.org_id))
+        pol_res = await db.execute(
+            select(CiPolicy).where(
+                CiPolicy.id == payload.policy_id, CiPolicy.org_id == auth.org_id
+            )
+        )
         pol = pol_res.scalar_one_or_none()
     threshold_sev = pol.fail_on_severity if pol else Severity.CRITICAL
     new_only = pol.new_only if pol else True
@@ -141,15 +174,32 @@ async def evaluate_ci_gate(
     occ_res = await db.execute(
         select(FindingOccurrence, Finding)
         .join(Finding, Finding.id == FindingOccurrence.finding_id)
-        .where(FindingOccurrence.org_id == auth.org_id, FindingOccurrence.scan_job_id == payload.scan_job_id)
+        .where(
+            FindingOccurrence.org_id == auth.org_id,
+            FindingOccurrence.scan_job_id == payload.scan_job_id,
+        )
     )
     blocking = []
     for occ, finding in occ_res.all():
-        if finding.status in {FindingStatus.ACCEPTED_RISK, FindingStatus.FALSE_POSITIVE, FindingStatus.FIXED, FindingStatus.CLOSED}:
+        if finding.status in {
+            FindingStatus.ACCEPTED_RISK,
+            FindingStatus.FALSE_POSITIVE,
+            FindingStatus.FIXED,
+            FindingStatus.CLOSED,
+        }:
             continue
         if new_only and occ.state_at_scan not in {"new", "regressed", "reopened"}:
             continue
-        if SEVERITY_RANK[finding.severity] >= SEVERITY_RANK[threshold_sev] and finding.confidence == Confidence.CONFIRMED:
-            blocking.append({"id": finding.id, "title": finding.title, "severity": finding.severity.value})
+        if (
+            SEVERITY_RANK[finding.severity] >= SEVERITY_RANK[threshold_sev]
+            and finding.confidence == Confidence.CONFIRMED
+        ):
+            blocking.append(
+                {
+                    "id": finding.id,
+                    "title": finding.title,
+                    "severity": finding.severity.value,
+                }
+            )
 
     return {"passed": len(blocking) == 0, "blocking_findings": blocking}

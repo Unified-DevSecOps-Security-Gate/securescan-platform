@@ -1,9 +1,21 @@
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import artifacts, assets, audit, auth, findings, integrations, orgs, reports, scans, sso
+from app.api.v1 import (
+    artifacts,
+    assets,
+    audit,
+    auth,
+    findings,
+    integrations,
+    orgs,
+    reports,
+    scans,
+    sso,
+)
 from app.core.config import get_settings
 from app.core.database import Base, engine
 from app.core.middleware import InMemoryRateLimitMiddleware, SecurityHeadersMiddleware
@@ -34,7 +46,13 @@ app.add_middleware(
     allow_origins=[settings.APP_BASE_URL, "http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Organization-ID", "X-API-Key", "X-CSRF-Token"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-Organization-ID",
+        "X-API-Key",
+        "X-CSRF-Token",
+    ],
 )
 
 
