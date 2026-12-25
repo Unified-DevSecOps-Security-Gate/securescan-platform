@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.scans import _publish_scan_job
 from app.core.database import get_db
 from app.core.deps import AuthContext, require_org_roles
 from app.models.assets import Asset
@@ -106,6 +107,7 @@ async def upload_artifact(
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
+    await _publish_scan_job(job, str(dest))
     return {
         "asset_id": asset.id,
         "scan_job_id": job.id,

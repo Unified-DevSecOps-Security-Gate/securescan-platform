@@ -33,3 +33,27 @@ async def test_worker_passive_and_safe_active_checks():
     assert "Unencoded Reflected Input (Potential XSS)" in titles
     assert "Potential Open Redirect" in titles
     assert "Cookie 'sid' Missing Security Attributes" in titles
+
+
+@pytest.mark.asyncio
+async def test_worker_spa_fallback_not_flagged_as_exposed_file():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path in {"/.env", "/.git/HEAD"}:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/html; charset=utf-8"},
+                text="<!doctype html><html><body>SPA</body></html>",
+            )
+        return httpx.Response(200, headers={"Strict-Transport-Security": "max-age=63072000"}, text="ok")
+
+    findings = await execute_scan_job(
+        {
+            "target_uri": "https://spa.scan.example",
+            "profile": "passive",
+            "scope": {"max_rps": 100},
+        },
+        transport=httpx.MockTransport(handler),
+    )
+    titles = {f["title"] for f in findings}
+    assert "Exposed Sensitive File (/.env)" not in titles
+    assert "Exposed Sensitive File (/.git/HEAD)" not in titles

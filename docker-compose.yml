@@ -67,7 +67,11 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - .env.example
+      - .env
+    environment:
+      ARTIFACT_STORAGE_DIR: /app/artifact_store
+    volumes:
+      - artifact_data:/app/artifact_store
     ports:
       - "8000:8000"
     depends_on:
@@ -87,7 +91,12 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - .env.example
+      - .env
+    environment:
+      API_BASE_URL: http://backend:8000
+      WORKER_API_KEY: ${WORKER_API_KEY:-}
+    volumes:
+      - artifact_data:/app/artifact_store:ro
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -115,3 +124,4 @@ volumes:
   redis_data:
   rabbitmq_data:
   minio_data:
+  artifact_data:

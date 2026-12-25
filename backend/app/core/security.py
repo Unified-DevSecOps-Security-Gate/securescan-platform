@@ -49,10 +49,11 @@ def _get_fernet() -> Fernet:
     settings = get_settings()
     raw_key = settings.ENCRYPTION_MASTER_KEY
     if raw_key:
-        try:
-            return Fernet(raw_key.encode("utf-8"))
-        except Exception:
-            pass
+        return Fernet(raw_key.encode("utf-8"))
+    if settings.APP_ENV.lower() not in {"development", "dev", "test"}:
+        raise RuntimeError(
+            "ENCRYPTION_MASTER_KEY must be configured in non-development environments"
+        )
     # Derive deterministic 32-byte key from JWT_SECRET_KEY in dev/test only
     digest = hashlib.sha256(settings.JWT_SECRET_KEY.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))

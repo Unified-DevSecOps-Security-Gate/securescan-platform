@@ -21,6 +21,13 @@ SEVERITY_RANK = {
     Severity.CRITICAL: 4,
 }
 
+CONFIDENCE_RANK = {
+    Confidence.LOW: 0,
+    Confidence.MEDIUM: 1,
+    Confidence.HIGH: 2,
+    Confidence.CONFIRMED: 3,
+}
+
 
 class IntegrationCreateRequest(BaseModel):
     integration_type: IntegrationType
@@ -169,6 +176,7 @@ async def evaluate_ci_gate(
         )
         pol = pol_res.scalar_one_or_none()
     threshold_sev = pol.fail_on_severity if pol else Severity.CRITICAL
+    threshold_conf = pol.fail_on_confidence if pol else Confidence.CONFIRMED
     new_only = pol.new_only if pol else True
 
     occ_res = await db.execute(
@@ -192,7 +200,7 @@ async def evaluate_ci_gate(
             continue
         if (
             SEVERITY_RANK[finding.severity] >= SEVERITY_RANK[threshold_sev]
-            and finding.confidence == Confidence.CONFIRMED
+            and CONFIDENCE_RANK[finding.confidence] >= CONFIDENCE_RANK[threshold_conf]
         ):
             blocking.append(
                 {

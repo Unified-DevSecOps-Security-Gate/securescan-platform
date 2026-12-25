@@ -1,8 +1,26 @@
+import re
 from urllib.parse import urljoin
 
 import httpx
 
 SCANNER_VERSION = "1.0.0"
+
+_ENV_LINE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*", re.MULTILINE)
+_GIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _looks_like_sensitive_file(sensitive_path: str, probe: httpx.Response) -> bool:
+    if probe.status_code != 200 or not probe.text.strip():
+        return False
+    content_type = probe.headers.get("content-type", "").lower()
+    if "text/html" in content_type:
+        return False
+    body = probe.text.strip()
+    if sensitive_path == "/.git/HEAD":
+        return body.startswith("ref:") or bool(_GIT_SHA_RE.match(body))
+    if sensitive_path == "/.env":
+        return bool(_ENV_LINE_RE.search(body))
+    return False
 
 
 async def run_passive_web_checks(
@@ -128,11 +146,11 @@ async def run_passive_web_checks(
                 }
             )
 
-    # 4. Exposed sensitive files (safe HEAD/GET check)
+    # 4. Exposed sensitive files (safe HEAD/GET check with content signature validation)
     for sensitive_path in ["/.env", "/.git/HEAD"]:
         probe_url = urljoin(target_uri.rstrip("/") + "/", sensitive_path.lstrip("/"))
         probe = await client.get(probe_url, follow_redirects=False)
-        if probe.status_code == 200 and len(probe.text) > 0:
+        if _looks_like_sensitive_file(sensitive_path, probe):
             findings.append(
                 {
                     "title": f"Exposed Sensitive File ({sensitive_path})",
