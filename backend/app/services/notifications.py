@@ -1,14 +1,18 @@
 import hashlib
 import hmac
 import json
+import logging
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decrypt_secret, redact_secrets
+from app.core.ssrf import SSRFBlockedError, validate_public_target_url
 from app.models.enums import IntegrationType
 from app.models.platform import Integration
+
+logger = logging.getLogger(__name__)
 
 
 def sign_webhook_payload(secret: str, body_bytes: bytes) -> str:
@@ -53,6 +57,15 @@ async def dispatch_org_notifications(
                 url = integ.config.get("url")
                 if not url:
                     continue
+                try:
+                    validate_public_target_url(url, allow_http=False)
+                except SSRFBlockedError as exc:
+                    logger.warning(
+                        "Blocked unsafe webhook URL for integration %s: %s",
+                        integ.id,
+                        exc,
+                    )
+                    continue
                 headers = {
                     "Content-Type": "application/json",
                     "X-SecureScan-Event": event_type,
@@ -63,9 +76,18 @@ async def dispatch_org_notifications(
                         f"sha256={sign_webhook_payload(secret, body_bytes)}"
                     )
                 try:
-                    resp = await client.post(url, content=body_bytes, headers=headers)
+                    resp = await client.post(
+                        url,
+                        content=body_bytes,
+                        headers=headers,
+                        follow_redirects=False,
+                    )
                     if 200 <= resp.status_code < 300:
                         sent += 1
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "Webhook delivery failed for integration %s: %s",
+                        integ.id,
+                        exc,
+                    )
     return sent

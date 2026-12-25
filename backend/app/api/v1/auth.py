@@ -158,6 +158,11 @@ async def setup_mfa(
         )
     res = await db.execute(select(User).where(User.id == auth.actor_id))
     user = res.scalar_one()
+    if user.mfa_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="MFA is already enabled for this account",
+        )
     secret = generate_mfa_secret()
     user.mfa_secret_enc = encrypt_secret(secret)
     await db.commit()

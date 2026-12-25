@@ -24,7 +24,11 @@ async def test_phase3_webhook_dispatch_and_phase4_sso_scheduler(
     org_id = reg.json()["org_id"]
     headers = {"Authorization": f"Bearer {token}", "X-Organization-ID": org_id}
 
-    # 1. Phase 3 signed webhook notification
+    # 1. Phase 3 signed webhook notification (mock DNS SSRF validation for .example domain)
+    monkeypatch.setattr(
+        "app.services.notifications.validate_public_target_url",
+        lambda url, allow_http=False: ("hooks.corp.example", ["93.184.216.34"]),
+    )
     await client.post(
         "/api/v1/integrations",
         json={
@@ -57,14 +61,42 @@ async def test_phase3_webhook_dispatch_and_phase4_sso_scheduler(
     )
     assert b"should_be_redacted" not in captured["body"]
 
-    # 2. Phase 4 OIDC SSO callback
+    # 2. Phase 4 OIDC SSO callback (must verify state + code exchange)
+    unconfigured_resp = await client.post(
+        "/api/v1/auth/oidc/callback",
+        json={"code": "fake-code", "state": "fake-state"},
+    )
+    assert unconfigured_resp.status_code == 503
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "OIDC_ISSUER_URL", "https://idp.corp.example")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_ID", "securescan-client")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_SECRET", "oidc-secret-value")
+
+    bad_state_resp = await client.post(
+        "/api/v1/auth/oidc/callback",
+        json={"code": "valid-code", "state": "forged-state"},
+    )
+    assert bad_state_resp.status_code == 401
+
+    login_url_resp = await client.get("/api/v1/auth/oidc/login")
+    assert login_url_resp.status_code == 200
+    state = login_url_resp.json()["state"]
+
+    async def mock_exchange(code: str) -> dict:
+        assert code == "valid-code"
+        return {
+            "sub": "oidc|ent-123",
+            "email": "ent@corp.example",
+            "email_verified": True,
+        }
+
+    monkeypatch.setattr("app.api.v1.sso._exchange_oidc_code", mock_exchange)
     sso_resp = await client.post(
         "/api/v1/auth/oidc/callback",
-        json={
-            "oidc_sub": "oidc|ent-123",
-            "email": "ent@corp.example",
-            "full_name": "Enterprise Owner",
-        },
+        json={"code": "valid-code", "state": state},
     )
     assert sso_resp.status_code == 200
     assert sso_resp.json()["org_id"] == org_id
