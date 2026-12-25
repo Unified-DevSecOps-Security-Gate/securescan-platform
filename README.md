@@ -52,7 +52,7 @@ flowchart LR
     API -->|publish securescan.jobs| MQ["RabbitMQ"]
     MQ -->|consume job| W["Isolated Scanner Worker<br/>(non-root, cap_drop: ALL)"]
     W -->|Passive / Safe Active /<br/>API / Static Checks| T["Authorized Target / Artifact"]
-    W -->|POST /scans/{id}/results| API
+    W -->|"POST /scans/:id/results"| API
     API -->|SHA-256 hash chain| DB
 ```
 
