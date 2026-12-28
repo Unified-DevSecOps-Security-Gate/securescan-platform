@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: |
-          pip install -r backend/requirements.txt ruff
+          pip install -r backend/requirements-dev.txt -r worker/requirements-dev.txt ruff
           ruff check backend worker
           cd backend && pytest -v
           cd ../worker && PYTHONPATH=. pytest -v
@@ -105,7 +105,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: |
-          pip install -r backend/requirements.txt
+          pip install -r backend/requirements-dev.txt
           cd backend && pytest -v tests/test_milestone1_auth_rbac_audit.py tests/test_milestone2_assets_ssrf.py tests/test_milestone4_findings_reports_ci.py
 
   # 10 & 11. Staging deployment & DAST against staging
