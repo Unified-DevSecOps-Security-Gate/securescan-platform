@@ -52,26 +52,29 @@ resource "aws_db_instance" "postgres" {
   username                = var.db_username
   password                = var.db_password
   backup_retention_period = 14
-  deletion_protection     = var.environment == "production"
-  skip_final_snapshot     = var.environment != "production"
-  publicly_accessible     = false
+  deletion_protection             = var.environment == "production"
+  skip_final_snapshot             = var.environment != "production"
+  publicly_accessible             = false
+  enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
 }
 
 resource "aws_security_group" "scanner_worker" {
   name        = "securescan-worker-egress-${var.environment}"
-  description = "Restrict scanner workers to HTTPS/HTTP egress only; block RFC1918 and IMDS"
+  description = "Restrict scanner workers to dedicated SSRF-filtering egress proxy only; block RFC1918 and IMDS"
 
   egress {
+    description = "HTTPS to SSRF-filtering egress proxy"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = var.egress_proxy_cidrs
   }
 
   egress {
+    description = "HTTP to SSRF-filtering egress proxy"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = var.egress_proxy_cidrs
   }
 }
