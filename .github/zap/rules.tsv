@@ -1,0 +1,13 @@
+# OWASP ZAP baseline rule overrides for SecureScan CI DAST.
+# Format: <plugin-id>	<FAIL|WARN|INFO|IGNORE>	(<rule name>)
+# Policy: ZERO rules are set to IGNORE so all findings remain visible in CI summaries and reports.
+# High-impact passive rules verified clean on the current stack are promoted to FAIL.
+# Header/CDN findings stay at default WARN until reverse proxy / frontend header hardening lands (Step 9).
+
+2	FAIL	(Private IP Disclosure)
+10003	FAIL	(Vulnerable JS Library)
+10023	FAIL	(Information Disclosure - Debug Error Messages)
+10098	FAIL	(Cross-Domain Misconfiguration)
+10099	FAIL	(Source Code Disclosure)
+20020	FAIL	(Server Side Technology Version with Known Vulnerabilities)
+90022	FAIL	(Application Error Disclosure)
