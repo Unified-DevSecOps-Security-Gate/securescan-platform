@@ -80,7 +80,7 @@ jobs:
           semgrep scan --config p/owasp-top-ten --config p/python --config p/typescript --sarif --output semgrep.sarif --error
       - name: Upload Semgrep SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: semgrep.sarif
           category: semgrep-sast
@@ -101,7 +101,7 @@ jobs:
           exit-code: "0"
       - name: Upload Trivy FS SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
@@ -145,7 +145,7 @@ jobs:
           exit-code: "0"
       - name: Upload Trivy IaC SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: trivy-iac.sarif
           category: trivy-iac
@@ -197,7 +197,7 @@ jobs:
 
       - name: Upload Trivy image SARIF (${{ matrix.service }})
         if: always()
-        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: trivy-${{ matrix.service }}.sarif
           category: trivy-${{ matrix.service }}

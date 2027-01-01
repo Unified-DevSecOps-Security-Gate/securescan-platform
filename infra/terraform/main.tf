@@ -52,9 +52,10 @@ resource "aws_db_instance" "postgres" {
   username                = var.db_username
   password                = var.db_password
   backup_retention_period = 14
-  deletion_protection     = var.environment == "production"
-  skip_final_snapshot     = var.environment != "production"
-  publicly_accessible     = false
+  deletion_protection             = var.environment == "production"
+  skip_final_snapshot             = var.environment != "production"
+  publicly_accessible             = false
+  enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
 }
 
 resource "aws_security_group" "scanner_worker" {
