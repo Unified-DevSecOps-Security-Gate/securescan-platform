@@ -284,7 +284,8 @@ jobs:
     needs: [integration-and-api-security, container-build-scan-sbom]
     environment: staging
     steps:
-      - run: echo "Staging & OWASP ZAP DAST gate ready for Step 3 (PR #8)"
+      - run: |
+          echo "Staging & OWASP ZAP DAST gate ready for Step 3 (PR #8)"
 
   # 11. Production deployment gate
   production-deploy:
