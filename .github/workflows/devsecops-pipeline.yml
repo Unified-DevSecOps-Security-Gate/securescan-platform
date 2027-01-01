@@ -326,6 +326,7 @@ jobs:
           echo "Generated ephemeral .env for APP_ENV=staging (values suppressed)."
 
       - name: Boot ephemeral Compose stack and wait for health
+        id: boot
         run: |
           set -euo pipefail
           docker compose -p "${COMPOSE_PROJECT_NAME}" config --quiet
@@ -368,6 +369,7 @@ jobs:
           done
 
       - name: Run non-root OWASP ZAP baseline scan (isolated network)
+        id: zap
         run: |
           set -euo pipefail
           DAST_NETWORK="$(docker network ls --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}" --format '{{.Name}}' | head -n1)"
@@ -470,6 +472,18 @@ jobs:
             exit 1
           fi
 
+      - name: Self-gate PR using SecureScan /api/v1/ci/evaluate
+        if: always() && steps.boot.outcome == 'success'
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/ci_dogfood_gate.py \
+            --api-url http://127.0.0.1:8000 \
+            --report frontend=zap-reports/zap-frontend-report.json \
+            --report backend=zap-reports/zap-backend-report.json \
+            --fail-on-severity high \
+            --fail-on-confidence high \
+            --output zap-reports/ci-gate-result.json
+
       - name: Upload OWASP ZAP DAST reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -478,6 +492,7 @@ jobs:
           path: |
             zap-reports/zap-*.html
             zap-reports/zap-*.json
+            zap-reports/ci-gate-result.json
           if-no-files-found: warn
           retention-days: 30
 
